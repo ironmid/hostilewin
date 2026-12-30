@@ -4,7 +4,7 @@ version = "0.1.1"
 edition = "2024"
 license = "MIT"
 description = "Run a command under awkward but legal Windows paths and see which ones break it"
-repository = "https://github.com/ironbabatekkral/hostilewin"
+repository = "https://github.com/ironmid/hostilewin"
 keywords = ["windows", "testing", "unicode", "long-paths", "compatibility"]
 categories = ["command-line-utilities", "development-tools::testing"]
 

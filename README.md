@@ -32,14 +32,14 @@ the conditions that depend on it are reported as not tested instead of blaming t
 ## Install
 
 Windows 10 or 11, 64-bit. Download `hostilewin.exe` from the
-[latest release](https://github.com/ironbabatekkral/hostilewin/releases/latest) and put it in a
+[latest release](https://github.com/ironmid/hostilewin/releases/latest) and put it in a
 folder on your `PATH`. It is a single file with nothing else to install. It is not code-signed, so
 SmartScreen may warn on first start.
 
 Or build it with [Rust](https://rustup.rs):
 
 ```powershell
-cargo install --git https://github.com/ironbabatekkral/hostilewin
+cargo install --git https://github.com/ironmid/hostilewin
 ```
 
 ## Use
