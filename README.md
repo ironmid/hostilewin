@@ -19,6 +19,7 @@ unicode-project  FAIL     0.6s  project inside a folder named "Şükrü Işık �
     exit code 1
     |       at Test.run (node:internal/test_runner/test:1402:25)
     ...
+symbol-project   pass     0.6s  project inside a folder named "R&D (O'Brien) 100% #1!"
 long-project     pass     0.6s  project path 200 characters long
 
 hostilewin: breaks under unicode-project
@@ -85,10 +86,9 @@ folders (`target`, `node_modules`, `.venv`, ...) on large projects.
 A failing run is repeated once in a fresh folder. Passing the second time makes it `flaky`, which
 is not counted as a bug in the condition.
 
-Renaming a path in place would mean copies and renames of your real project, and moving
-`USERPROFILE` for the whole machine would need admin rights. So the profile and temp conditions
-change variables only, and the project conditions use a copy. Tools that ignore those variables and
-ask Windows for the profile, or that depend on where the project really is, are not exercised.
+Your real project and profile stay where they are: the profile and temp conditions only change
+environment variables, and the project conditions work on a copy. A program that asks Windows for
+the profile folder instead of reading the variables will not notice the hostile profile.
 
 ## Reading the result
 
@@ -97,24 +97,22 @@ ask Windows for the profile, or that depend on where the project really is, are 
 | `pass` | The command exited with 0. |
 | `FAIL` | It failed twice while its control passed. |
 | `flaky` | It failed once and passed on the retry. |
-| `-` | Not tested: its control did not pass, or it is skipped with `--skip`. |
+| `-` | Not tested: its control did not pass. Conditions left out with `--skip` are not listed. |
 | `n/a` | This machine cannot produce the condition. |
 
 The output shown under a failure is the last 12 non-empty lines; the JSON file has all of it.
 
 ## Limits
 
-- A failing command never gets a console (`stdin` is closed). Programs that need one should be
-  run from a wrapper script.
+- The command gets no input and its output goes to a file, so interactive programs do not work.
 - Changing the Windows *locale* (the Turkish `ı`/`İ` case bug) needs a user account or a system
   setting, not an environment variable, so it is not covered.
 - Project copies follow links inside the project and keep them inside the copy. File symlinks
   become copies of their target when creating symlinks is not allowed.
 - A `fresh-profile` run has no caches. Package managers that need one may fail there; that is the
   point.
-- A path is 200 characters at the base, so files inside a deep project can pass 260. This PC
-  itself decides how Windows treats that: Windows only allows long paths when
-  `LongPathsEnabled` is on (off by default), and hostilewin says so when that is the case.
+- Whether files past 260 characters work also depends on the `LongPathsEnabled` setting of the PC,
+  which is off by default. If it is on, a pass may not hold elsewhere; hostilewin says so.
 - Writes, temp files and the project copy live in `%TEMP%\hostilewin-<pid>` and are removed when
   the run ends. A killed run is cleaned up by the next one.
 

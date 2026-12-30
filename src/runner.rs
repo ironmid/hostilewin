@@ -3,9 +3,12 @@
 use std::ffi::OsString;
 use std::fs::{self, File};
 use std::io;
+use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
+
+use windows_sys::Win32::System::Threading::CREATE_SUSPENDED;
 
 use crate::conditions::Place;
 use crate::win::{self, Job};
@@ -39,8 +42,13 @@ pub fn run(command: &[OsString], place: &Place, timeout: Duration, log: &Path) -
         .stdin(Stdio::null())
         .stdout(out.try_clone()?)
         .stderr(out)
+        // Nothing it starts may slip out before it is in the job.
+        .creation_flags(CREATE_SUSPENDED)
         .spawn()?;
-    job.add(&child)?;
+    if let Err(error) = job.add(&child).and_then(|()| win::resume(&child)) {
+        child.kill()?;
+        return Err(error);
+    }
 
     let exit = loop {
         if win::wait(&child, 100) {

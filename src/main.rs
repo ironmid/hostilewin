@@ -99,6 +99,7 @@ fn test(cli: &Cli) -> io::Result<u8> {
         refuse_huge_project(&project)?;
     }
     win::catch_interrupts();
+    win::Job::contain_self()?;
     remove_leftovers();
     let scratch = Scratch::new()?;
     let timeout = Duration::from_secs(cli.timeout);

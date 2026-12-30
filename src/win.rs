@@ -5,18 +5,21 @@ use std::fs::{self, OpenOptions};
 use std::io;
 use std::os::windows::ffi::{OsStrExt, OsStringExt};
 use std::os::windows::fs::OpenOptionsExt;
-use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
+use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle, RawHandle};
 use std::path::{Path, PathBuf};
 use std::process::Child;
 use std::ptr::{null, null_mut};
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use windows_sys::Win32::Foundation::WAIT_TIMEOUT;
+use windows_sys::Win32::Foundation::{INVALID_HANDLE_VALUE, WAIT_TIMEOUT};
 use windows_sys::Win32::Globalization::{CP_OEMCP, MultiByteToWideChar};
 use windows_sys::Win32::Storage::FileSystem::{
     FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_REPARSE_POINT, GetShortPathNameW,
 };
 use windows_sys::Win32::System::Console::SetConsoleCtrlHandler;
+use windows_sys::Win32::System::Diagnostics::ToolHelp::{
+    CreateToolhelp32Snapshot, TH32CS_SNAPTHREAD, THREADENTRY32, Thread32First, Thread32Next,
+};
 use windows_sys::Win32::System::IO::DeviceIoControl;
 use windows_sys::Win32::System::Ioctl::FSCTL_SET_REPARSE_POINT;
 use windows_sys::Win32::System::JobObjects::{
@@ -27,7 +30,8 @@ use windows_sys::Win32::System::JobObjects::{
 use windows_sys::Win32::System::Registry::{HKEY_LOCAL_MACHINE, RRF_RT_REG_DWORD, RegGetValueW};
 use windows_sys::Win32::System::SystemServices::IO_REPARSE_TAG_MOUNT_POINT;
 use windows_sys::Win32::System::Threading::{
-    OpenProcess, PROCESS_SYNCHRONIZE, WaitForSingleObject,
+    GetCurrentProcess, OpenProcess, OpenThread, PROCESS_SYNCHRONIZE, ResumeThread,
+    THREAD_SUSPEND_RESUME, WaitForSingleObject,
 };
 use windows_sys::core::BOOL;
 
@@ -163,14 +167,60 @@ impl Job {
     }
 
     pub fn add(&self, child: &Child) -> io::Result<()> {
+        self.add_handle(child.as_raw_handle())
+    }
+
+    /// Puts this process into a job of its own that lasts until it ends. Children are born into
+    /// it, so none survives a hostilewin that is killed before it could `add` them.
+    pub fn contain_self() -> io::Result<()> {
+        let job = Self::new()?;
+        // SAFETY: returns a constant that always means the current process.
+        job.add_handle(unsafe { GetCurrentProcess() })?;
+        // Closing the handle would end this process.
+        std::mem::forget(job);
+        Ok(())
+    }
+
+    fn add_handle(&self, process: RawHandle) -> io::Result<()> {
         // SAFETY: both handles are open.
-        let ok = unsafe { AssignProcessToJobObject(self.0.as_raw_handle(), child.as_raw_handle()) };
+        let ok = unsafe { AssignProcessToJobObject(self.0.as_raw_handle(), process) };
         if ok == 0 {
             Err(io::Error::last_os_error())
         } else {
             Ok(())
         }
     }
+}
+
+/// Starts a child created with `CREATE_SUSPENDED`. The standard library does not hand out its
+/// main thread, so find it: a process that never ran has only that one.
+pub fn resume(child: &Child) -> io::Result<()> {
+    // SAFETY: `dwSize` is set as the API requires; handles are checked, then owned.
+    unsafe {
+        let snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPTHREAD, 0);
+        if snapshot == INVALID_HANDLE_VALUE {
+            return Err(io::Error::last_os_error());
+        }
+        let snapshot = OwnedHandle::from_raw_handle(snapshot);
+        let mut entry: THREADENTRY32 = std::mem::zeroed();
+        entry.dwSize = size_of::<THREADENTRY32>() as u32;
+        let mut more = Thread32First(snapshot.as_raw_handle(), &mut entry);
+        while more != 0 && entry.th32OwnerProcessID != child.id() {
+            more = Thread32Next(snapshot.as_raw_handle(), &mut entry);
+        }
+        if more == 0 {
+            return Err(io::Error::last_os_error());
+        }
+        let thread = OpenThread(THREAD_SUSPEND_RESUME, 0, entry.th32ThreadID);
+        if thread.is_null() {
+            return Err(io::Error::last_os_error());
+        }
+        let thread = OwnedHandle::from_raw_handle(thread);
+        if ResumeThread(thread.as_raw_handle()) == u32::MAX {
+            return Err(io::Error::last_os_error());
+        }
+    }
+    Ok(())
 }
 
 /// True once the child has exited.
